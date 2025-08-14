@@ -1,0 +1,86 @@
+#+title: Overview of the patterns
+                                                                                                    
+ Replication:
+ Basically has to do with duplicating data into several nodes
+
+
+ Jupiter Node -> jupiter.json
+1. boston: 50
+2. philidephia: 35
+3. london: 20
+5. pune: 75
+
+ Saturn Node  -> saturn.json
+1. boston: 50
+2. philidephia: 35
+3. london: 20
+5. pune: 75
+
+ Neptune Node -> neptune.json
+1. boston: 50
+2. philidephia: 35
+3. london: 20
+5. pune: 75
+
+
+Since this content is stored in different files, there might be a situation where a change in jupiter.json (e.g., changing "boston" to "25") needs to be replicated to the Saturn and Neptune nodes. However, if Neptune crashes during the replication process, we may end up with inconsistent data. This is because when Neptune comes back online, it won't receive the correct information unless there’s a mechanism to recover missed updates.
+
+An effective solution to the above-mentioned problem is the use of a write-ahead log (WAL).
+
+The purpose of a write-ahead log is to serve as a resilient storage system for update operations. Any node can read from this log to retrieve recent write operations and stay consistent.
+
+In the above scenario, when a write request is made, a message handler receives the operation and records it in the write-ahead log. For atomicity purposes, the write-ahead log acknowledges the complete writing of this operation before allowing further replication. This acknowledgment allows the handler to signal other nodes that the write operation is ready to be replicated. If a node is down and later comes back online, it can read from the write-ahead log to obtain the most recent updates it missed.
+
+It is also important that write operations are stored sequentially in the write-ahead log to preserve the correct order of operations.
+
+#+TODO:
+1. Demonstrate the Problem (Inconsistent Replication Without WAL)
+Write a Go program that simulates a distributed system without a write-ahead log to highlight data inconsistency during node failure.
+
+a. Set up the environment:
+Create a single Go server program.
+Run three instances of this server in separate Docker containers.
+Pod/container names: jupiter, saturn, and neptune.
+Each server should use a file path specified via an environment variable to represent its local database.
+
+b. Build the write handler:
+The handler should accept write operations and distribute them to all three nodes.
+Each node (Go server) should write the received data to its own local database.
+
+c. Simulate a node failure:
+Shut down the neptune container to simulate failure.
+
+d. Continue operations:
+Perform another write operation while neptune is offline.
+
+e. Recover the failed node:
+Restart the neptune container.
+
+f. Observe the inconsistency:
+Compare the data on all nodes. neptune will have outdated or missing data compared to jupiter and saturn.
+
+2. Demonstrate the Solution (Using Write-Ahead Log)
+Write a Go program that implements a write-ahead log to ensure consistent replication even during node failures.
+
+a. Implement the Write-Ahead Log (WAL):
+Implement the WAL either as a separate Go service (container) or embedded within the handler service.
+
+b. Modify the handler:
+When a write request is received, the handler logs the operation to the WAL before notifying any node.
+
+c. Ensure acknowledgment:
+Use Go channels (if in the same process) or NATS (if across containers) to signal that the WAL has successfully recorded the operation.
+
+d. Notify the nodes:
+Once WAL logging is confirmed, the handler notifies the nodes to read and apply the new data.
+
+e. Node processing:
+Each node reads the new operations from the WAL and writes them to its local database.
+
+f. Handle node recovery:
+If a node (e.g., neptune) goes down, when it comes back online, it reads all missed operations from the WAL (starting from its last successfully replicated offset).
+
+g. Maintain sequential order:
+Ensure that all operations in the WAL are stored in a sequential, ordered manner.
+
+Nodes must replay operations in order, starting from their last known operation
